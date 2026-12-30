@@ -12,3 +12,77 @@
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
+import os
+from datetime import timedelta
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
+
+
+class BaseConfig:
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me-dev-secret-change-me")
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret-change-me-dev-jwt-secret-change-me")
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=30)
+    JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
+    SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR / 'nexus_dev.db'}")
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",") if o.strip()]
+
+    UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads"))
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024  # reject request bodies over 3 MB
+    MAX_IMAGE_BYTES = 2 * 1024 * 1024
+
+    PASSWORD_RESET_MAX_AGE = 30 * 60  # seconds
+    EXPOSE_RESET_TOKEN = False  # only ever True in tests/dev: real apps email the token
+
+    # flask-smorest / Swagger UI
+    API_TITLE = "NEXUS TECH API"
+    API_VERSION = "v1"
+    OPENAPI_VERSION = "3.0.3"
+    OPENAPI_URL_PREFIX = "/api"
+    OPENAPI_JSON_PATH = "openapi.json"
+    OPENAPI_SWAGGER_UI_PATH = "/docs"
+    OPENAPI_SWAGGER_UI_URL = "https://cdn.jsdelivr.net/npm/swagger-ui-dist/"
+    PROPAGATE_EXCEPTIONS = False
+
+    # Brute-force protection for login / registration / password reset.
+    # "memory://" counts per server process: with several workers or servers use Redis, e.g. redis://localhost:6379
+    RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
+    RATELIMIT_ENABLED = os.getenv("RATELIMIT_ENABLED", "true").lower() != "false"  # only ever disable on throw-away test servers
+    RATELIMIT_HEADERS_ENABLED = True
+    # Number of reverse proxies in front of the app (nginx, a load balancer...). 0 = none.
+    # Needed so the limiter sees the real client IP instead of the proxy's.
+    PROXY_HOPS = int(os.getenv("PROXY_HOPS", "0"))
+
+
+class DevelopmentConfig(BaseConfig):
+    DEBUG = True
+    EXPOSE_RESET_TOKEN = True
+
+
+class TestingConfig(BaseConfig):
+    TESTING = True
+    RATELIMIT_ENABLED = False  # switched on only by the rate-limit test
+    # Isolated in-memory SQLite by default. Set TEST_DATABASE_URL to run the same suite on PostgreSQL/MySQL.
+    SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite://")
+    EXPOSE_RESET_TOKEN = True
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(minutes=5)
+
+
+class ProductionConfig(BaseConfig):
+    DEBUG = False
+
+    @classmethod
+    def validate(cls):
+        # Refuse to start with the development placeholder secrets.
+        for key in ("SECRET_KEY", "JWT_SECRET_KEY"):
+            if not os.getenv(key) or "change-me" in os.getenv(key, ""):
+                raise RuntimeError(f"{key} must be set to a strong random value in production")
+        if cls.SQLALCHEMY_DATABASE_URI.startswith("sqlite"):
+            raise RuntimeError("Set DATABASE_URL to PostgreSQL or MySQL in production")
+
+
+configs = {"development": DevelopmentConfig, "testing": TestingConfig, "production": ProductionConfig}
