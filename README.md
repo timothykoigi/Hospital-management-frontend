@@ -1,98 +1,51 @@
+# NEXUS TECH
 
-# Hospital Management System — Frontend
+Electronics store. React + Tailwind frontend (`frontend/`), Flask + PostgreSQL/SQLite API (`backend/`), connected over REST with JWT login.
 
-A React-based hospital management application providing dedicated interfaces for administrators, doctors and patients.
+## Run everything locally (two terminals)
 
-## Overview
-
-This repository contains the frontend application for the Hospital Management System.
-
-## Technology Stack
-
-- React
-- JavaScript
-- Vite
-- React Router
-- Axios
-- CSS
-
-## Application Modules
-
-- Administrator Dashboard
-- Doctor Dashboard
-- Patient Dashboard
-- Authentication and Authorization
-- Appointment Management
-- Patient Management
-- Medical Records
-- Prescriptions
-
-## Project Structure
-
-```text
-src/
-├── assets/
-├── components/
-├── context/
-├── hooks/
-├── layouts/
-├── pages/
-├── services/
-├── styles/
-└── utils/
-
-# NEXUS TECH backend (Flask)
-
-REST API for the NEXUS TECH store: Flask, SQLAlchemy, Flask-Migrate, JWT auth, Marshmallow validation, Swagger UI.
-
-## Run it locally
-
+**1. API**
 ```bash
 cd backend
-python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+python -m venv venv && source venv/bin/activate       # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env                                  # then edit the secrets
-export FLASK_APP=run.py                               # Windows: set FLASK_APP=run.py
-flask db upgrade -d migrations                        # create the tables
-flask seed                                            # categories, 17 products, admin, demo customers
-python run.py                                         # http://localhost:5000
+cp .env.example .env                                   # edit the secrets
+export FLASK_APP=run.py                                # Windows: set FLASK_APP=run.py
+flask db upgrade -d migrations
+flask seed                                             # 17 products, admin + demo customers
+python run.py                                          # http://localhost:5000  (Swagger: /api/docs)
 ```
 
-- **Swagger UI:** http://localhost:5000/api/docs  (raw spec: `/api/openapi.json`)
-- Click **Authorize** in Swagger and paste an access token from `POST /api/auth/login` to try protected endpoints.
-- Development seed accounts: `admin@nexustech.com` / `admin12345`, `ijas1@gmail.com` / `password123`
-  (set `SEED_ADMIN_PASSWORD` and `SEED_CUSTOMER_PASSWORD` to choose your own; they are required in production).
+**2. Website**
+```bash
+cd frontend
+npm install
+cp .env.example .env                                   # VITE_API_BASE_URL=http://localhost:5000/api
+npm run dev                                            # http://localhost:5173
+```
+
+Development logins created by `flask seed`: admin `admin@nexustech.com` / `admin12345`, customer `ijas1@gmail.com` / `password123`.
+(Set `SEED_ADMIN_PASSWORD` / `SEED_CUSTOMER_PASSWORD` in `backend/.env` to choose your own.)
 
 ## Tests
 
-```bash
-pytest -q
-```
-Tests use an in-memory SQLite database created fresh for every test; your development database is never touched.
+| What | Command | Needs |
+|---|---|---|
+| API (83 tests) | `cd backend && pytest -q` | nothing (in-memory database) |
+| Website components (39 tests, API mocked) | `cd frontend && npm test` | nothing |
+| Website + real API end to end (18 tests) | `PYTHON=/path/to/backend/venv/bin/python ./scripts/run_integration.sh` | backend dependencies installed |
+| Live HTTP check of a running API | `RATELIMIT_ENABLED=false` on the dev server, then `python backend/scripts/live_check.py` | a running dev server (it creates ~15 test accounts, which the login limiter would otherwise block) |
+| API tests on PostgreSQL | `TEST_DATABASE_URL=postgresql+psycopg2://user:pass@host/emptydb pytest -q` (in `backend/`) | an empty PostgreSQL database |
+| Everything on PostgreSQL, no install needed | `pip install pgserver`, then `python scripts/with_embedded_postgres.py mydb bash -c 'TEST_DATABASE_URL="$PG_URL" pytest -q'` | a throw-away embedded PostgreSQL (development only) |
+| Code style (frontend) | `cd frontend && npm run lint` | nothing |
 
-## Database
+The integration script starts its own Flask server on a temporary database, runs the real React screens against it, then cleans up.
 
-- Development: SQLite by default. Production: set `DATABASE_URL` to PostgreSQL, e.g. `postgresql+psycopg2://user:pass@host:5432/nexus_tech`.
-- After changing models: `flask db migrate -d migrations -m "describe change"` then `flask db upgrade -d migrations`.
+## How the pieces fit
+- Guests can browse, and keep a cart and wishlist in their browser. Logging in merges them into the account.
+- Logged-in customers use the server cart and wishlist. Checkout totals are always calculated by the API.
+- `/admin` is for administrators only; the API enforces this on every request, the website just hides the screens.
+- Login, registration and password reset are rate limited per IP address (see `backend/.env.example`).
+- `flask seed` also attaches product photos from `backend/seed_images/` to the products.
 
-## Response format
-
-```json
-{ "success": true,  "data": { ... }, "meta": { "page": 1, "per_page": 20, "total": 17, "pages": 1 } }
-{ "success": false, "error": { "code": "validation_error", "message": "Validation failed", "details": { "price": "..." } } }
-```
-
-## Production checklist
-Set strong `SECRET_KEY` / `JWT_SECRET_KEY` (the app refuses to start with the placeholders), use PostgreSQL,
-set `CORS_ORIGINS` to your real frontend URL, serve behind HTTPS, run with `gunicorn run:app`,
-and add email delivery for password resets (currently the token is only logged, or returned in dev/test).
-
-## Live API check (Phase 4)
-
-With the server running against a **development** database:
-
-```bash
-API_BASE=http://127.0.0.1:5000 python scripts/live_check.py
-```
-Runs 28 HTTP-level checks: Swagger/OpenAPI validity, CORS, a full customer journey, the admin authorization matrix,
-real multipart image upload, error formats, and a concurrent "last unit in stock" purchase race.
+See `REVIEW.md` for the final review: what was verified, what was fixed, and the known limitations.
