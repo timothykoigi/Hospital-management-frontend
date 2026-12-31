@@ -86,3 +86,14 @@ class ProductionConfig(BaseConfig):
 
 
 configs = {"development": DevelopmentConfig, "testing": TestingConfig, "production": ProductionConfig}
+
+import os
+
+from app import create_app
+
+app = create_app(os.getenv("FLASK_ENV", "development"))
+
+if __name__ == "__main__":
+    # USE_RELOADER=0 lets scripts start and stop the server cleanly (the reloader spawns a second process).
+    app.run(port=int(os.getenv("PORT", 5000)), use_reloader=os.getenv("USE_RELOADER", "1") == "1")
+
